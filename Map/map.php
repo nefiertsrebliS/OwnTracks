@@ -1,159 +1,363 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="utf-8">
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/openlayers/openlayers.github.io@main/dist/en/latest/ol/ol.css">
-    <style>
-        .map {
-            background-color: rgba(0, 0, 0, 1);
-            margin: -3px;
-        }
+    <title>Display a map</title>
+    <meta property="og:description" content="Initialize a map in an HTML element with MapLibre GL JS." />
+    <meta property="og:category" content="Getting Started" />
+    <meta property="og:order" content="1" />
+    <meta property="og:created" content="2025-06-25" />
+    <meta charset='utf-8'>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <link rel='stylesheet' href='https://unpkg.com/maplibre-gl@6.23.0/dist/maplibre-gl.css' />
 
-        .overlay {
-            position: fixed;
-            margin: -3px;
-            display: none;
-            width: 100%;
-            height: 100%;
-            background-color: rgba(0,0,0,0.5);
-            z-index: 2;
-            cursor: pointer;
-        }
+    <style>
+        body { margin: 0; padding: 0; }
+        html, body, #map { height: 100%; }
+		.posMarker {
+			width: 16px;
+			height: 16px;
+			border-radius: 50%;
+			background-color: transparent; 
+			align-items: center;
+			justify-content: center;
+		}
+		.circle-marker {
+			width: 8px;
+			height: 8px;
+			border-radius: 50%;
+			background-color: transparent; 
+			align-items: center;
+			justify-content: center;
+		}
+		.text-marker {
+            font: "bold 120px arial,serif";
+            background-color: transparent; 
+			color: transparent; 
+			align-items: top;
+			justify-content: center;
+		}
     </style>
-    <script src="https://cdn.jsdelivr.net/gh/openlayers/openlayers.github.io@main/dist/en/latest/ol/dist/ol.js"></script>
-    <title>OwnTracks Positionen</title>
 </head>
 <body>
-    <div class="overlay" id="overlay" onclick=OverlayOff()></div>
-    <div id="map" class="map"></div>
-    <script type="text/javascript">
-        var reConnectInterval;
+<div id="map"></div>
+<script type="module">
 
-        // Resize Map
+    //------------------------------------------------------------------------------------------
+    //  Variablen deklarieren
+    //------------------------------------------------------------------------------------------
 
-        document.getElementById("map").style.height = (window.innerHeight-10)+"px";
-        document.getElementById("map").style.width = (window.innerWidth-10)+"px";
+    var reConnectInterval;
+    var socketOpen = "";   // Replace Hook
+    var enableAutoZoom = true;   // Replace Hook
+    var ManualActionDelayTime = 0;   // Replace Hook
+    var enableRotation = true;   // Replace Hook
+    var ws;
+    var delayTimer;
+    var posMarker;
 
-        var socketOpen = "";   // Replace Hook
-        var enableAutoZoom = true;   // Replace Hook
+    var layers = [];
+    var Markers = [];  // Replace Hook
+    var numMovable = 0;  // Replace Hook
 
-        var map = new ol.Map({
-            target: 'map',
-            layers: [
-                new ol.layer.Tile({
-                    source: new ol.source.OSM()
-                })
-            ],
-            view: new ol.View({
-                    center: ol.proj.fromLonLat([11.41, 52.82]),
-                    zoom: 10,
-                    enableRotation: false   // Replace Hook
-            })
-        });
-        var layers = [];
-        var icons = [];
-        var Markers = [];  // Replace Hook
-        var numMovable = 0;  // Replace Hook
+    let url = new URL(document.URL);
+    let add = url.search==''?'?':'&';
 
-        let url = new URL(document.URL);
-        let add = url.search==''?'?':'&';
-        
-        Markers.forEach(function(Marker, index){
-            layers[index] = new ol.layer.Vector({
-                source: new ol.source.Vector({
-                    features: [
-                        new ol.Feature({
-                            geometry: new ol.geom.Point(ol.proj.fromLonLat(Marker.position))
-                        })
-                    ]
-                }),
-                style: [
-                    new ol.style.Style({
-                        image: new ol.style.Circle({
-                            radius: 4,
-                            fill: new ol.style.Fill({
-                                color: (Marker.color == -1)?'rgba(0,0,0,0)':'rgba('+Marker.color+',1)'
-                            })
-                        }),
-                        text: new ol.style.Text({
-                            offsetY: 15,
-                            font: '18px Calibri,sans-serif',
-                            text: Marker.name,
-                            fill: new ol.style.Fill({
-                                color: (Marker.color == -1)?'rgba(0,0,0,0)':'rgba('+Marker.color+',1)'
-                            }),
-                            stroke: new ol.style.Stroke({
-                                color: (Marker.color == -1)?'rgba(0,0,0,0)':'rgba('+Marker.color+',0.2)',
-                                width: 3
-                            })
-                            
-                        })
-                    }),
-                ],
-                zoom:Marker.zoom
-            });
-            map.addLayer(layers[index]);
-            icons[index] = new ol.layer.Vector({
-                source: new ol.source.Vector({
-                    features: [
-                        new ol.Feature({
-                            geometry: new ol.geom.Point(ol.proj.fromLonLat(Marker.position))
-                        })
-                    ]
-                }),
-                style: [
-                    new ol.style.Style({
-                        image: new ol.style.Icon({
-                            scale: Marker.scale,
-                            anchor: [0.5, 1.1],
-                            src: document.URL+add+'icon='+Marker.id
-                        })
-                    }),
-                ]
-            });
-            map.addLayer(icons[index]);
-        })
+    //------------------------------------------------------------------------------------------
+    //  Bibliothek laden
+    //------------------------------------------------------------------------------------------
 
-        map.getView().setMaxZoom(21);
-        var maxExtent = [0,0,0,0];
-        for (let i = 0; i < 2; i++) {
-            layers.forEach(function(item, index) {
-                if(item.values_.zoom){
-                    if(maxExtent[i] == 0)maxExtent[i] = item.getSource().getExtent()[i];
-                    maxExtent[i] = Math.min(maxExtent[i],item.getSource().getExtent()[i]);
+    import * as maplibregl from 'https://unpkg.com/maplibre-gl@6.23.0/dist/maplibre-gl.mjs';
+
+    //------------------------------------------------------------------------------------------
+    //  Zoombereich festlegen
+    //------------------------------------------------------------------------------------------
+
+    const coordinates = [];
+
+    var center = [13.4050, 52.5200];
+    Markers.forEach(function(Marker){ 
+        if(Marker.zoom)coordinates.push(Marker.position);
+        if(Marker.zoom)center = Marker.position;
+    })
+
+    //------------------------------------------------------------------------------------------
+    //  Karte definieren
+    //------------------------------------------------------------------------------------------
+
+    const map = new maplibregl.Map({
+        container: 'map',
+        style: 'https://tiles.openfreemap.org/styles/liberty',
+        center: center,          // [Längengrad, Breitengrad]
+        zoom: 20,                // Ab Zoom 15 werden 3D-Gebäude sichtbar
+        pitch: 10,               // Kippwinkel der Karte für den 3D-Effekt
+        pitchWithRotate: false,
+    });
+
+    const bounds = new maplibregl.LngLatBounds(coordinates[0], coordinates[0]);
+    for (const coord of coordinates) {
+        bounds.extend(coord);
+    }
+
+    map.fitBounds(bounds, {
+        padding: 100,       // Abstand zum Kartenrand in Pixeln (sehr wichtig für gute Optik)
+        maxZoom: 16,       // Verhindert zu nahes Heranzoomen bei nur einem Punkt
+        duration: 1000     // Animationsdauer in ms (0 für sofortigen Sprung)
+    });
+
+    //------------------------------------------------------------------------------------------
+    //  Karte auf Deutsch umstellen
+    //------------------------------------------------------------------------------------------
+
+    map.on('style.load', () => {
+        const layers = map.getStyle().layers;
+        for (const layer of layers) {
+            const textField = layer.layout?.['text-field'];
+            if (layer.type === 'symbol' && textField) {
+                if (textField !== undefined && JSON.stringify(textField).includes('name_en')) {
+                    map.setLayoutProperty(layer.id, 'text-field', [
+                        'coalesce',
+                        ['get', 'name_de'],
+                        ['get', 'name']
+                    ]);
                 }
-            })
-        } 
-        for (let i = 2; i < 4; i++) {
-            layers.forEach(function(item, index) {
-                if(item.values_.zoom){
-                    if(maxExtent[i] == 0)maxExtent[i] = item.getSource().getExtent()[i];
-                    maxExtent[i] = Math.max(maxExtent[i],item.getSource().getExtent()[i]);
-                }
-            })
-        } 
-        
-        map.getView().fit(maxExtent , map.getSize());
-        var mapZoom = ((map.getView().getZoom()> 18)?18:map.getView().getZoom()) * 0.98;
-        map.getView().setZoom(mapZoom);
-
-        map.on('click', function(evt){
-            if(numMovable > 0){
-                var NewPosition = ol.proj.transform(evt.coordinate, 'EPSG:3857', 'EPSG:4326');
-                if(window.innerWidth / numMovable > window.innerHeight){
-                    var height = (window.innerHeight * 0.5 > 150)?150:window.innerHeight * 0.5;
-                }else{
-                    var height = (window.innerWidth / numMovable * 0.9 > 150)?150:window.innerWidth / numMovable * 0.9;
-                }
-                OverlayIframeOn(height, height * numMovable, document.URL+add+"Position="+JSON.stringify(NewPosition));
             }
+        }
+    });
+
+    //------------------------------------------------------------------------------------------
+    //  Karte zoomen und rotieren?
+    //------------------------------------------------------------------------------------------
+
+    map.touchPitch.disable();
+    if(!enableRotation){
+        map.dragRotate.disable();
+        map.keyboard.disable();
+        map.touchZoomRotate.disableRotation();
+    }
+
+    const nav = new maplibregl.NavigationControl({
+        showZoom: true,
+        showCompass: true,
+        visualizeRoll: true,
+    });
+    map.addControl(nav, 'top-right');
+
+    //------------------------------------------------------------------------------------------
+    // AutoZoom für x Sekunden nach manueller Bedienung blockieren.
+    //------------------------------------------------------------------------------------------
+
+    map.on('moveend', (event) => {
+        if (event.originalEvent) {
+            if(ManualActionDelayTime > 0){
+                enableAutoZoom = false;
+                console.log("AutoZoom disabled")
+                clearTimeout(delayTimer);
+                delayTimer = setTimeout(() => {
+                    console.log("AutoZoom enabled")
+                    enableAutoZoom = true;
+                    if(typeof ws != "undefined")ws.send(socketOpen);
+                }, ManualActionDelayTime * 1000);
+            }
+        }
+    });
+
+    //------------------------------------------------------------------------------------------
+    //  Positions-Marker für eigene GPS-Position einfügen
+    //------------------------------------------------------------------------------------------
+
+    const posIcon = document.createElement('div');
+    posIcon.className = 'posMarker';
+    posIcon.style = "border: 1.1vmin solid transparent;"
+
+    posMarker = new maplibregl.Marker({
+        element: posIcon,
+        anchor: 'center' // 'bottom' für klassische Pin-Spitze unten, 'center' für runde Icons
+    })
+    posMarker.setLngLat([0, 0]);
+    posMarker.addTo(map);
+
+    //------------------------------------------------------------------------------------------
+    //  eigene GPS-Position
+    //------------------------------------------------------------------------------------------
+
+    const options = {
+        enableHighAccuracy: true,
+        timeout: 5000,
+        maximumAge: 0,
+    };
+
+    function success(pos) {
+        const crd = pos.coords;
+        posMarker.setLngLat([crd.longitude, crd.latitude])
+
+    }
+
+    function error(err) {
+        console.warn(`ERROR(${err.code}): ${err.message}`);
+    }
+
+    //------------------------------------------------------------------------------------------
+    // Karteninhalt laden und Marker auf die Karte setzten
+    //------------------------------------------------------------------------------------------
+
+	map.on('load', () => {
+        Markers.forEach(function(Marker, index){
+            console.log(index, Marker)
+
+            //----------------------------------------------------------------------------------
+            // Punkt setzten
+            //----------------------------------------------------------------------------------
+            const el1 = document.createElement('div');
+            el1.className = 'circle-marker';
+            if(Marker.color != -1)el1.style.backgroundColor = "rgb("+Marker.color+")";
+
+            layers[1000 + index] = new maplibregl.Marker({
+                element: el1,
+                anchor: 'center'
+            })
+                .setLngLat(Marker.position) // [Längengrad, Breitengrad]
+                .addTo(map);
+
+            //----------------------------------------------------------------------------------
+            // Text setzten
+            //----------------------------------------------------------------------------------
+            const el2 = document.createElement('div');
+            el2.innerHTML = Marker.name;
+            if(Marker.color != -1)el2.style.color = "rgb("+Marker.color+")";
+            el2.style.font='bold 20px arial,serif';
+            el2.style.marginTop='5px';
+
+            layers[2000 + index] = new maplibregl.Marker({
+                element: el2,
+                anchor: 'top' // 'bottom' für klassische Pin-Spitze unten, 'center' für runde Icons
+            })
+                .setLngLat(Marker.position) // [Längengrad, Breitengrad]
+                .addTo(map);
+
+            //----------------------------------------------------------------------------------
+            // Icon setzten
+            //----------------------------------------------------------------------------------
+            var img = new Image();
+            img.src=url+"&icon="+Marker.id;
+            img.onload = function() {
+                img.style.height = (img.height * Marker.scale)+'px';
+            };
+            const el3 = document.createElement('div');
+            el3.append(img);
+
+            layers[3000 + index] = new maplibregl.Marker({
+                element: el3,
+                anchor: 'bottom'
+            })
+            .setLngLat(Marker.position) // [Längengrad, Breitengrad]
+            .addTo(map);
         });
+        document.dispatchEvent(new Event("mapLoaded"));
+    });	
+
+    //----------------------------------------------------------------------------------
+    // Control-Button
+    //----------------------------------------------------------------------------------
+    // 3D-Darstellung
+    //----------------------------------------------------------------------------------
+
+    class Control3D {
+        constructor(active) {
+            this.active = active;
+        }
+
+        set3D(active) {
+            console.log('set3D', active);
+            this.active = active;
+            if(active){
+                map.easeTo({pitch: 60 });
+                this._container.style = "background-color: rgb(255, 200, 200);";
+            }else{
+                map.easeTo({pitch: 10 });
+                this._container.style = "background-color: white";
+            }
+        }
+
+        onAdd(map) {
+            this._map = map;
+            this._container = document.createElement('div');
+            this._container.className = 'maplibregl-ctrl maplibregl-ctrl-group';
+            this._container.innerHTML = '<button type="button">3D</button>';
+            this._container.style = "background-color: white";
+            this._container.addEventListener('click', () => {this.set3D(!this.active);});
+            return this._container;
+        }
+        onRemove() {
+            this._container.remove();
+            this._map = undefined;
+        }
+    }
+    const control3D = new Control3D();
+    map.addControl(control3D, 'top-right');
+    control3D.set3D(false);  // Replace Hook
+
+    //----------------------------------------------------------------------------------
+    // eigene Position
+    //----------------------------------------------------------------------------------
+
+    class ControlGPS {
+        constructor(active) {
+            this.active = active;
+        }
+
+        setGPS(active) {
+            console.log('setGPS', active);
+            this.active = active;
+            if(active){
+                this._id = navigator.geolocation.watchPosition(success, error, options);
+                posIcon.style = "border: 1.1vmin solid red;";
+                this._container.style = "background-color: rgb(255, 200, 200);";
+            }else{
+                navigator.geolocation.clearWatch(this._id);
+                posIcon.style = "border: 1.1vmin solid transparent;"
+                this._container.style = "background-color: white";
+            }
+        }
+
+        onAdd(map) {
+            this._map = map;
+            this._container = document.createElement('div');
+            this._container.className = 'maplibregl-ctrl maplibregl-ctrl-group';
+            this._container.innerHTML = '<button type="button">GPS</button>';
+            this._container.style = "background-color: white";
+            this._container.addEventListener('click', () => {this.setGPS(!this.active);});
+            return this._container;
+        }
+        onRemove() {
+            this._container.remove();
+            this._map = undefined;
+        }
+    }
+    const controlGPS = new ControlGPS();
+    map.addControl(controlGPS, 'top-left');
+    controlGPS.setGPS(true);  // Replace Hook
 
 
-        //---------------------------------------------------------------------------------------------------------
-        //		Initialisierung
-        //---------------------------------------------------------------------------------------------------------
 
+    /*
+    map.on('click', function(evt){
+        if(numMovable > 0){
+            var NewPosition = ol.proj.transform(evt.coordinate, 'EPSG:3857', 'EPSG:4326');
+            if(window.innerWidth / numMovable > window.innerHeight){
+                var height = (window.innerHeight * 0.5 > 150)?150:window.innerHeight * 0.5;
+            }else{
+                var height = (window.innerWidth / numMovable * 0.9 > 150)?150:window.innerWidth / numMovable * 0.9;
+            }
+            OverlayIframeOn(height, height * numMovable, document.URL+add+"Position="+JSON.stringify(NewPosition));
+        }
+    });
+    */
+
+    //---------------------------------------------------------------------------------------------------------
+    //		Initialisierung
+    //---------------------------------------------------------------------------------------------------------
+    
+    document.addEventListener("mapLoaded", () => {
         manageWebSocket();
         setTimer();
 
@@ -166,99 +370,89 @@
                 setTimer();
             }
         };
+    });
 
-        //---------------------------------------------------------------------------------------------------------
-        //		Timer setzen
-        //---------------------------------------------------------------------------------------------------------
+    //---------------------------------------------------------------------------------------------------------
+    //		Timer setzen
+    //---------------------------------------------------------------------------------------------------------
 
-        function setTimer() {
-            reConnectInterval = self.setInterval(function(){manageWebSocket();}, 1000);
+    function setTimer() {
+        reConnectInterval = self.setInterval(function(){manageWebSocket();}, 1000);
+    };
+
+    //---------------------------------------------------------------------------------------------------------
+    //		Timer zurücksetzen
+    //---------------------------------------------------------------------------------------------------------
+
+    function unsetTimer() {
+        clearInterval(reConnectInterval);
+    };
+
+    //---------------------------------------------------------------------------------------------------------
+    //		der WebSocket
+    //---------------------------------------------------------------------------------------------------------
+
+    function manageWebSocket() {
+        if(document.visibilityState === "hidden")return;
+        if((typeof ws != "undefined")&&(ws.readyState != WebSocket.CLOSED))return;
+        ws = new WebSocket(url.protocol.replace(/^http/, 'ws') + "//" + url.host + url.pathname);
+        ws.onclose = function(event) {
+            console.log("WebSocket is NOT active");
         };
-
-        //---------------------------------------------------------------------------------------------------------
-        //		Timer zurücksetzen
-        //---------------------------------------------------------------------------------------------------------
-
-        function unsetTimer() {
-            clearInterval(reConnectInterval);
+        ws.onopen = function(event) {
+            console.log("WebSocket is active");
+            ws.send(socketOpen);
         };
+        ws.onmessage = function(msg) {
+            let data = JSON.parse(msg.data);
+            let pos = JSON.parse(data[0]);
+            console.log('Position', data.id, pos);
 
-        //---------------------------------------------------------------------------------------------------------
-        //		der WebSocket
-        //---------------------------------------------------------------------------------------------------------
-
-        function manageWebSocket() {
-            if(document.visibilityState === "hidden")return;
-            if((typeof ws != "undefined")&&(ws.readyState != WebSocket.CLOSED))return;
-            ws = new WebSocket(url.protocol.replace(/^http/, 'ws') + "//" + url.host + url.pathname);
-            ws.onclose = function(event) {
-                console.log("WebSocket is NOT active");
-            };
-            ws.onopen = function(event) {
-                console.log("WebSocket is active");
-                ws.send(socketOpen);
-            };
-            ws.onmessage = function(msg) {
-                let data = JSON.parse(msg.data);
-                let pos = JSON.parse(data[0]);
-                console.log('Position', data.id, pos);
-                const source = new ol.source.Vector({
-                    features: [
-                        new ol.Feature({
-                            geometry: new ol.geom.Point(ol.proj.fromLonLat([pos.lon,pos.lat]))
-                        })
-                    ]
-                });      
-                Markers.forEach(function(Marker, index){
-                    if(data.id == Marker.id){
-                        layers[index].setSource(source);
-                        icons[index].setSource(source);
-                    }
-                });
-
-                if(enableAutoZoom){
-                    var maxExtent = [0,0,0,0];
-                    for (let i = 0; i < 2; i++) {
-                        layers.forEach(function(item, index) {
-                            if(item.values_.zoom){
-                                if(maxExtent[i] == 0)maxExtent[i] = item.getSource().getExtent()[i];
-                                maxExtent[i] = Math.min(maxExtent[i],item.getSource().getExtent()[i]);
-                            }
-                        })
-                    } 
-                    for (let i = 2; i < 4; i++) {
-                        layers.forEach(function(item, index) {
-                            if(item.values_.zoom){
-                                if(maxExtent[i] == 0)maxExtent[i] = item.getSource().getExtent()[i];
-                                maxExtent[i] = Math.max(maxExtent[i],item.getSource().getExtent()[i]);
-                            }
-                        })
-                    } 
-                    console.log(map.getView().getProperties());
-                    console.log(map.getProperties());
-                    map.getView().fit(maxExtent , map.getSize());
-                    var mapZoom = ((map.getView().getZoom()> 18)?18:map.getView().getZoom()) * 0.98;
-                    map.getView().setZoom(mapZoom);
+            Markers.forEach(function(Marker, index){
+                if(data.id == Marker.id){
+                    Markers[index].position = [pos.lon,pos.lat];
+                    layers[1000 + index].setLngLat([pos.lon,pos.lat]);
+                    layers[2000 + index].setLngLat([pos.lon,pos.lat]);
+                    layers[3000 + index].setLngLat([pos.lon,pos.lat]);
                 }
+            });
+
+            if(enableAutoZoom){
+                const coordinates = [];
+                Markers.forEach(function(Marker){ 
+                    if(Marker.zoom)coordinates.push(Marker.position);
+                })
+
+                const bounds = new maplibregl.LngLatBounds(coordinates[0], coordinates[0]);
+                for (const coord of coordinates) {bounds.extend(coord);}
+
+                map.fitBounds(bounds, {
+                    padding: 100,       // Abstand zum Kartenrand in Pixeln (sehr wichtig für gute Optik)
+                    maxZoom: 16,       // Verhindert zu nahes Heranzoomen bei nur einem Punkt
+                    duration: 1000     // Animationsdauer in ms (0 für sofortigen Sprung)
+                });
             }
         }
+    }
 
-        //---------------------------------------------------------------------------------------------------------
-        //		Overlays
-        //---------------------------------------------------------------------------------------------------------
+    //---------------------------------------------------------------------------------------------------------
+    //		Overlays
+    //---------------------------------------------------------------------------------------------------------
 
-        function OverlayIframeOn(height, width, content) {
-            var marginh = (window.innerHeight - 20 - height)/2;
-            var marginw = (window.innerWidth -20 - width)/2;
-            var inner = '<div style="height:'+height+'px; width:'+width+'px; margin: '+marginh+'px '+marginw+'px '+marginh+'px '+marginw+'px;"><iframe style="height: 100%; width:100%; " SRC="'+content+'"></iframe></div>';
-            document.getElementById("overlay").style.display = "block";
-            document.getElementById("overlay").innerHTML = inner;
-        }
+    function OverlayIframeOn(height, width, content) {
+        var marginh = (window.innerHeight - 20 - height)/2;
+        var marginw = (window.innerWidth -20 - width)/2;
+        var inner = '<div style="height:'+height+'px; width:'+width+'px; margin: '+marginh+'px '+marginw+'px '+marginh+'px '+marginw+'px;"><iframe style="height: 100%; width:100%; " SRC="'+content+'"></iframe></div>';
+        document.getElementById("overlay").style.display = "block";
+        document.getElementById("overlay").innerHTML = inner;
+    }
 
-        function OverlayOff() {
-            document.getElementById("overlay").innerHTML = "";
-            document.getElementById("overlay").style.display = "none";
-        }
-    </script>
+    function OverlayOff() {
+        document.getElementById("overlay").innerHTML = "";
+        document.getElementById("overlay").style.display = "none";
+    }
+</script>
 </body>
 </html>
+
+

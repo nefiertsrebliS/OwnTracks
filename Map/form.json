@@ -7,7 +7,15 @@
 		{ "name": "Height", "type": "ValidationTextBox", "caption": "Height of Map" },
 		{ "name": "Width", "type": "ValidationTextBox", "caption": "Width of Map" },
 		{ "name": "AllowMapRotation", "type": "CheckBox", "caption": "Allow map rotation" },
-		{ "name": "AllowMapAutoZoom", "type": "CheckBox", "caption": "Allow autozoom" },
+		{ "name": "MyPositionDefault", "type": "CheckBox", "caption": "Show my location by default" },
+		{ "name": "Map3dDefault", "type": "CheckBox", "caption": "Display 3D map by default" },
+		{ "name": "RowLayout", "type": "RowLayout",
+			"items": [
+				{ "name": "AllowMapAutoZoom", "type": "CheckBox", "caption": "Allow autozoom", "suffix":"   " },
+				{ "type": "Label", "caption": "  " },
+				{ "name": "ManualActionDelayTime", "type": "NumberSpinner", "caption": "Delay time after manual action", "suffix":"s", "prefix":"&nbsp;"}
+			]
+		},
 		{
 			"type": "List",
 			"name": "Devices",

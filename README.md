@@ -185,6 +185,12 @@
 		<td>V2.02 &nbsp;&nbsp;&nbsp;&nbsp;</td>
 		<td>Neu: Verifizierte Clients mit korrektem Passwort haben auch bei gesperrter Instanz Zugang</td>
 	  </tr>
+	  <tr>
+		<td>V3.00 &nbsp;&nbsp;&nbsp;&nbsp;</td>
+		<td>Neu: neues Kartenlayout mit 3D-Option<br>
+			Neu: eigene Position auf Karte<br>
+			Neu: kein Auto-Zoom während manueller Kartenbewegung</td>
+	  </tr>
 	</table>
   </body>
 </html>

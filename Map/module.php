@@ -25,6 +25,9 @@ class OwnTracksMap extends IPSModuleStrict
         $this->RegisterPropertyString('Width', '100%');
         $this->RegisterPropertyBoolean('AllowMapRotation', false);
         $this->RegisterPropertyBoolean('AllowMapAutoZoom', true);
+        $this->RegisterPropertyBoolean('MyPositionDefault', false);
+        $this->RegisterPropertyBoolean('Map3dDefault', false);
+        $this->RegisterPropertyInteger('ManualActionDelayTime', 0);
         $this->RegisterAttributeString('LoginStatus', '{"Data":[], "LockedIP":[], "Status":102}');
         $this->RegisterAttributeString('verifiedClients', '{}');
         $this->RegisterVariableString('maplink', 'Map', '~HTMLBox');
@@ -128,7 +131,6 @@ class OwnTracksMap extends IPSModuleStrict
         }else{
             echo $this->GetMapData();
         }
-                
     }
 
     #=====================================================================================
@@ -137,8 +139,12 @@ class OwnTracksMap extends IPSModuleStrict
     {
         $map = file_get_contents(__DIR__ . '/map.php');
         $map = str_replace('var socketOpen = "";   // Replace Hook', 'var socketOpen = "'.$this->getSecret().'";', $map);
-        $map = str_replace('enableRotation: false   // Replace Hook', 'enableRotation: '.($this->ReadPropertyBoolean("AllowMapRotation")?"true":"false"), $map);
+        $map = str_replace('var enableRotation = true;   // Replace Hook', 'var enableRotation = '.($this->ReadPropertyBoolean("AllowMapRotation")?"true":"false"), $map);
         $map = str_replace('var enableAutoZoom = true;   // Replace Hook', 'var enableAutoZoom = '.($this->ReadPropertyBoolean("AllowMapAutoZoom")?"true;":"false;"), $map);
+        $map = str_replace('control3D.set3D(false);  // Replace Hook', 'control3D.set3D('.($this->ReadPropertyBoolean("Map3dDefault")?"true);":"false);"), $map);
+        $map = str_replace('controlGPS.setGPS(true);  // Replace Hook', 'controlGPS.setGPS('.($this->ReadPropertyBoolean("MyPositionDefault")?"true);":"false);"), $map);
+        $delayTime = $this->ReadPropertyBoolean("AllowMapAutoZoom")?$this->ReadPropertyInteger("ManualActionDelayTime"):0;
+        $map = str_replace('var ManualActionDelayTime = 0;   // Replace Hook', 'var ManualActionDelayTime = '.$delayTime.";", $map);
 
         $Markers = array();
         $numMovable = 0;
