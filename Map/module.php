@@ -101,8 +101,36 @@ class OwnTracksMap extends IPSModuleStrict
     #=====================================================================================
     {
         if (isset($_SERVER['HTTP_UPGRADE']) && (trim($_SERVER['HTTP_UPGRADE']) == 'websocket')) { 
-            if(file_get_contents("php://input") == $this->getSecret()){
-                $hookID = IPS_GetInstanceListByModuleID('{015A6EB8-D6E5-4B93-B496-0D3F77AE9FE1}')[0];
+            $content = file_get_contents("php://input");
+            $msg = json_decode($content);
+            if(!is_object($msg)) return;
+            if(!property_exists($msg, "Secret") || $msg->Secret != $this->getSecret())return;
+            $this->SendDebug('websocket',$content, 0);
+            $hookID = IPS_GetInstanceListByModuleID('{015A6EB8-D6E5-4B93-B496-0D3F77AE9FE1}')[0];
+            if(property_exists($msg, "Token") && property_exists($msg, "Position")){
+                $newPosition = json_encode([
+                    "latitude"=>json_decode($msg->Position)[1],
+                    "longitude"=>json_decode($msg->Position)[0]
+                ]);
+
+                $places = json_decode($this->ReadPropertyString('Places'));
+                foreach($places as &$place){
+                    if($place->Token == $msg->Token){
+                        $place->Location = $newPosition;
+                        break;
+                    }
+                }
+                # SetProperty und ApplyChanges ist erforderlich, um dem User ein Verschieben der Objekte im Webfront zu ermöglichen
+                $Data = array();
+                $Data[0]=json_encode([
+                    "lat"=>json_decode($msg->Position)[1],
+                    "lon"=>json_decode($msg->Position)[0]
+                ]);;
+                $Data["id"]= $msg->Token;
+                WC_PushMessage($hookID, '/hook/'.$this->ReadPropertyString('HookName'), json_encode($Data));
+                IPS_SetProperty($this->InstanceID, 'Places', json_encode($places));
+                IPS_ApplyChanges($this->InstanceID);
+            }else{
                 foreach($this->GetMessageList() as $SenderID=>$message){
                     $Data = array();
                     $Data[0]= GetValue($SenderID);
@@ -111,7 +139,7 @@ class OwnTracksMap extends IPSModuleStrict
                 }
             }
             return;
-		}
+        }
         if(!$this->ProcessHookSecurity())return;
 
         if(isset($_GET['icon'])){
@@ -119,15 +147,13 @@ class OwnTracksMap extends IPSModuleStrict
                 foreach(json_decode($this->ReadPropertyString('Devices')) as $device)if($device->InstanceID == $_GET['icon'])break;
                 $imgdata = base64_decode($device->Icon);
             }else{
-                foreach(json_decode($this->ReadPropertyString('Places')) as $place)if(md5($place->Location) == $_GET['icon'])break;
+                foreach(json_decode($this->ReadPropertyString('Places')) as $place)if($place->Token == $_GET['icon'])break;
                 $imgdata = base64_decode($place->Icon);
             }
             $mimetype = $this->getImageMimeType($imgdata);
             $headhtml =  'Content-Type: image/'.$mimetype;
             header($headhtml);
             echo $imgdata;
-        }elseif(isset($_GET['Position'])){
-            require(__DIR__ . '/location.php');
         }else{
             echo $this->GetMapData();
         }
@@ -147,28 +173,46 @@ class OwnTracksMap extends IPSModuleStrict
         $map = str_replace('var ManualActionDelayTime = 0;   // Replace Hook', 'var ManualActionDelayTime = '.$delayTime.";", $map);
 
         $Markers = array();
-        $numMovable = 0;
+
+        #---------------------------------------------------------------------------------------
+        #   Movable und Token ergänzen
+        #---------------------------------------------------------------------------------------
+        $places = json_decode($this->ReadPropertyString('Places'));
+        foreach($places as &$place){
+            $this->SendDebug('Place', json_encode($place), 0);
+            if(!property_exists($place, 'Movable'))$place->Movable = false;
+            if(!property_exists($place, 'Token') || $place->Token == '')$place->Token = uniqid();
+        }
+        if(json_decode($this->ReadPropertyString('Places')) != $places){
+            IPS_SetProperty($this->InstanceID, 'Places', json_encode($places));
+            IPS_ApplyChanges($this->InstanceID);
+        }
 
         $places = json_decode($this->ReadPropertyString('Places'));
         array_multisort(array_column($places,'Order'), $places);
+        $this->SendDebug("Places", $this->ReadPropertyString('Places'), 0);
 
+        $numMovable = 0;
         foreach($places as $place){
-            if(@$place->Movable)$numMovable++;
             $color = substr("000000".dechex($place->Color),-6);
             $colorStr = hexdec(substr($color,0, 2)).','.hexdec(substr($color,2, 2)).','.hexdec(substr($color,4, 2));
             if($place->Color == -1)$colorStr = -1;
             $position = json_decode($place->Location);
-            $place->Name = ($place->Show)?$place->Name:"";
+            if($place->Movable)$numMovable++;
     
             $Markers[] = array(
                 "name"=>$place->Name,
+                "show"=>$place->Show,
                 "color"=>$colorStr,
                 "position"=>array($position->longitude, $position->latitude),
+                "hasIcon"=>($place->Icon !== ''),
                 "scale"=>$place->Scale,
-                "id"=>md5($place->Location),
-                "zoom"=>false
+                "id"=>$place->Token,
+                "zoom"=>false,
+                "movable"=>$place->Movable
             );
         }
+        $map = str_replace('var numMovable = 0;  // Replace Hook', 'var numMovable = '.$numMovable.";", $map);
 
         $homeID = IPS_GetInstanceListByModuleID('{45E97A63-F870-408A-B259-2933F7EABF74}')[0];
         $devices = json_decode($this->ReadPropertyString('Devices'));
@@ -185,19 +229,20 @@ class OwnTracksMap extends IPSModuleStrict
             $color = substr("000000".dechex($device->Color),-6);
             $colorStr = hexdec(substr($color,0, 2)).','.hexdec(substr($color,2, 2)).','.hexdec(substr($color,4, 2));
             if($device->Color == -1)$colorStr = -1;
-            $device->Name = ($device->Show)?$device->Name:"";
     
             $Markers[] = array(
                 "name"=>$device->Name,
+                "show"=>$device->Show,
                 "color"=>$colorStr,
                 "position"=>array($position->lon, $position->lat),
+                "hasIcon"=>($device->Icon !== ''),
                 "scale"=>$device->Scale,
                 "id"=>$device->InstanceID,
-                "zoom"=>$device->Zoom
+                "zoom"=>$device->Zoom,
+                "movable"=>false
             );
         }
         $map = str_replace('var Markers = [];  // Replace Hook', 'var Markers = '.json_encode($Markers).';', $map);
-        $map = str_replace('var numMovable = 0;  // Replace Hook', 'var numMovable = '.$numMovable.';', $map);
 
         return $map;
     }
@@ -213,6 +258,7 @@ class OwnTracksMap extends IPSModuleStrict
     private function getBytesFromHexString(string $hexdata): string
     #=====================================================================================
     {
+        $bytes = [];
         for($count = 0; $count < strlen($hexdata); $count+=2){
             $bytes[] = chr(hexdec(substr($hexdata, $count, 2)));
         }
@@ -224,18 +270,17 @@ class OwnTracksMap extends IPSModuleStrict
     #=====================================================================================
     {
         $imagemimetypes = array( 
-            "jpeg" => "FFD8", 
-            "png" => "89504E470D0A1A0A", 
-            "gif" => "474946",
-            "bmp" => "424D", 
-            "tiff" => "4949",
-            "tiff" => "4D4D"
+            "FFD8" => "jpeg", 
+            "89504E470D0A1A0A" => "png", 
+            "474946" => "gif",
+            "424D" => "bmp", 
+            "4949" => "tiff",
+            "4D4D" => "tiff"
         );
 
-        foreach ($imagemimetypes as $mime => $hexbytes){
+        foreach ($imagemimetypes as $hexbytes => $mime){
             $bytes = $this->getBytesFromHexString($hexbytes);
-            if (substr($imagedata, 0, strlen($bytes)) == $bytes)
-            return $mime;
+            if (substr($imagedata, 0, strlen($bytes)) == $bytes) return $mime;
         }
         return false;
     }

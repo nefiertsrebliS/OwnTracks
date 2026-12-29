@@ -155,7 +155,7 @@
                 delayTimer = setTimeout(() => {
                     console.log("AutoZoom enabled")
                     enableAutoZoom = true;
-                    if(typeof ws != "undefined")ws.send(socketOpen);
+                    if(typeof ws != "undefined")ws.send(JSON.stringify({"Secret": socketOpen}));
                 }, ManualActionDelayTime * 1000);
             }
         }
@@ -221,36 +221,40 @@
             //----------------------------------------------------------------------------------
             // Text setzten
             //----------------------------------------------------------------------------------
-            const el2 = document.createElement('div');
-            el2.innerHTML = Marker.name;
-            if(Marker.color != -1)el2.style.color = "rgb("+Marker.color+")";
-            el2.style.font='bold 20px arial,serif';
-            el2.style.marginTop='5px';
+            if(Marker.show){
+                const el2 = document.createElement('div');
+                el2.innerHTML = Marker.name;
+                if(Marker.color != -1)el2.style.color = "rgb("+Marker.color+")";
+                el2.style.font='bold 20px arial,serif';
+                el2.style.marginTop='5px';
 
-            layers[2000 + index] = new maplibregl.Marker({
-                element: el2,
-                anchor: 'top' // 'bottom' für klassische Pin-Spitze unten, 'center' für runde Icons
-            })
-                .setLngLat(Marker.position) // [Längengrad, Breitengrad]
-                .addTo(map);
+                layers[2000 + index] = new maplibregl.Marker({
+                    element: el2,
+                    anchor: 'top' // 'bottom' für klassische Pin-Spitze unten, 'center' für runde Icons
+                })
+                    .setLngLat(Marker.position) // [Längengrad, Breitengrad]
+                    .addTo(map);
+            }
 
             //----------------------------------------------------------------------------------
             // Icon setzten
             //----------------------------------------------------------------------------------
-            var img = new Image();
-            img.src=url+"&icon="+Marker.id;
-            img.onload = function() {
-                img.style.height = (img.height * Marker.scale)+'px';
-            };
-            const el3 = document.createElement('div');
-            el3.append(img);
+            if(Marker.hasIcon){
+                var img = new Image();
+                img.src=url+"&icon="+Marker.id;
+                const el3 = document.createElement('div');
+                img.onload = function() {
+                    img.style.height = (img.height * Marker.scale)+'px';
+                    el3.append(img);
+                };
 
-            layers[3000 + index] = new maplibregl.Marker({
-                element: el3,
-                anchor: 'bottom'
-            })
-            .setLngLat(Marker.position) // [Längengrad, Breitengrad]
-            .addTo(map);
+                layers[3000 + index] = new maplibregl.Marker({
+                    element: el3,
+                    anchor: 'bottom'
+                })
+                .setLngLat(Marker.position) // [Längengrad, Breitengrad]
+                .addTo(map);
+            }
         });
         document.dispatchEvent(new Event("mapLoaded"));
     });	
@@ -339,19 +343,43 @@
 
 
 
-    /*
     map.on('click', function(evt){
         if(numMovable > 0){
-            var NewPosition = ol.proj.transform(evt.coordinate, 'EPSG:3857', 'EPSG:4326');
-            if(window.innerWidth / numMovable > window.innerHeight){
-                var height = (window.innerHeight * 0.5 > 150)?150:window.innerHeight * 0.5;
-            }else{
-                var height = (window.innerWidth / numMovable * 0.9 > 150)?150:window.innerWidth / numMovable * 0.9;
-            }
-            OverlayIframeOn(height, height * numMovable, document.URL+add+"Position="+JSON.stringify(NewPosition));
+            const { lng, lat } = evt.lngLat;
+            var NewPosition = JSON.stringify([lng, lat]);
+
+            let popup = new maplibregl.Popup()
+
+            const select = document.createElement("select");
+            select.id = "move-select";
+
+            // Optional placeholder
+            select.add(new Option("verschiebe...", "", true, false));
+            //select.options[0].disabled = true;
+            select.add(new Option("...nichts", "")); // new Option(text, value)
+
+            Markers.forEach((Marker) => {
+                console.log("Marker:", Marker);
+                if(Marker.movable)select.add(new Option(Marker.name, Marker.id)); // new Option(text, value)
+            });
+
+            document.body.appendChild(select);
+
+            select.addEventListener("change", (event) => {
+                if(event.target.value != ""){
+                    var msg = {"Token":event.target.value, "Position": NewPosition, "Secret": socketOpen}
+                    console.log(JSON.stringify(msg));
+                    if(typeof ws != "undefined")ws.send(JSON.stringify(msg));
+
+                }
+                popup.remove();
+            });
+
+            popup.setLngLat([lng, lat])
+            popup.setDOMContent(select)
+            popup.addTo(map);
         }
     });
-    */
 
     //---------------------------------------------------------------------------------------------------------
     //		Initialisierung
@@ -401,7 +429,7 @@
         };
         ws.onopen = function(event) {
             console.log("WebSocket is active");
-            ws.send(socketOpen);
+            ws.send(JSON.stringify({"Secret": socketOpen}));
         };
         ws.onmessage = function(msg) {
             let data = JSON.parse(msg.data);
@@ -412,8 +440,8 @@
                 if(data.id == Marker.id){
                     Markers[index].position = [pos.lon,pos.lat];
                     layers[1000 + index].setLngLat([pos.lon,pos.lat]);
-                    layers[2000 + index].setLngLat([pos.lon,pos.lat]);
-                    layers[3000 + index].setLngLat([pos.lon,pos.lat]);
+                    if(Marker.show)layers[2000 + index].setLngLat([pos.lon,pos.lat]);
+                    if(Marker.hasIcon)layers[3000 + index].setLngLat([pos.lon,pos.lat]);
                 }
             });
 
@@ -433,23 +461,6 @@
                 });
             }
         }
-    }
-
-    //---------------------------------------------------------------------------------------------------------
-    //		Overlays
-    //---------------------------------------------------------------------------------------------------------
-
-    function OverlayIframeOn(height, width, content) {
-        var marginh = (window.innerHeight - 20 - height)/2;
-        var marginw = (window.innerWidth -20 - width)/2;
-        var inner = '<div style="height:'+height+'px; width:'+width+'px; margin: '+marginh+'px '+marginw+'px '+marginh+'px '+marginw+'px;"><iframe style="height: 100%; width:100%; " SRC="'+content+'"></iframe></div>';
-        document.getElementById("overlay").style.display = "block";
-        document.getElementById("overlay").innerHTML = inner;
-    }
-
-    function OverlayOff() {
-        document.getElementById("overlay").innerHTML = "";
-        document.getElementById("overlay").style.display = "none";
     }
 </script>
 </body>

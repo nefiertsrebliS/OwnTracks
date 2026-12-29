@@ -169,6 +169,11 @@
 					"type": "CheckBox"
 				}
 			}, {
+				"caption": "Token",
+				"name": "Token",
+				"visible": false,
+				"add": { "strategy": "random-string", "length": 16 }
+			}, {
 				"caption": "Color",
 				"name": "Color",
 				"width": "10%",
